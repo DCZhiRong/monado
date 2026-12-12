@@ -307,6 +307,26 @@ if(XRT_BUILD_DRIVER_ROKID)
 	list(APPEND ENABLED_HEADSET_DRIVERS rokid)
 endif()
 
+if(XRT_BUILD_DRIVER_STEAMDECK_VR)
+	add_library(
+		drv_steamdeck_vr STATIC
+		steamdeck_vr/sdvr_distortion.c
+		steamdeck_vr/sdvr_distortion.h
+		steamdeck_vr/sdvr_hmd.c
+		steamdeck_vr/sdvr_interface.h
+		)
+	target_link_libraries(
+		drv_steamdeck_vr
+		PRIVATE
+			xrt-interfaces
+			aux_util
+			aux_os
+			aux_math
+			aux_hid
+		)
+	list(APPEND ENABLED_HEADSET_DRIVERS steamdeck_vr)
+endif()
+
 if(XRT_BUILD_DRIVER_RIFT)
 	add_library(
 		drv_rift STATIC

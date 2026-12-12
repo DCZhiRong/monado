@@ -56,6 +56,10 @@
 #include "rokid/rokid_interface.h"
 #endif
 
+#ifdef XRT_BUILD_DRIVER_STEAMDECK_VR
+#include "steamdeck_vr/sdvr_interface.h"
+#endif
+
 #ifdef XRT_BUILD_DRIVER_HYDRA
 #include "hydra/hydra_interface.h"
 #endif
@@ -206,6 +210,10 @@ struct xrt_prober_entry target_entry_list[] = {
 #ifdef XRT_BUILD_DRIVER_ROKID
     {ROKID_VID, ROKID_PID, rokid_found, "Rokid Air or Max", "rokid"},
 #endif // XRT_BUILD_DRIVER_ROKID
+
+#ifdef XRT_BUILD_DRIVER_STEAMDECK_VR
+    {SDVR_VALVE_VID, SDVR_STEAM_DECK_PID, sdvr_found, "Steam Deck VR headset", "steamdeck_vr"},
+#endif // XRT_BUILD_DRIVER_STEAMDECK_VR
 
 #ifdef XRT_BUILD_DRIVER_PSVR2
     {PSVR2_VID, PSVR2_PID, psvr2_found, "PlayStation VR2 HMD", "psvr2"},
