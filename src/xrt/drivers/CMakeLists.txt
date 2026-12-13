@@ -312,6 +312,8 @@ if(XRT_BUILD_DRIVER_STEAMDECK_VR)
 		drv_steamdeck_vr STATIC
 		steamdeck_vr/sdvr_distortion.c
 		steamdeck_vr/sdvr_distortion.h
+		steamdeck_vr/sdvr_gyro_cal.c
+		steamdeck_vr/sdvr_gyro_cal.h
 		steamdeck_vr/sdvr_hmd.c
 		steamdeck_vr/sdvr_interface.h
 		)

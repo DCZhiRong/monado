@@ -17,6 +17,7 @@
 
 #include "sdvr_interface.h"
 #include "sdvr_distortion.h"
+#include "sdvr_gyro_cal.h"
 
 #include "xrt/xrt_defines.h"
 #include "xrt/xrt_device.h"
@@ -70,6 +71,10 @@
 #define SDVR_OFFSET_PACKET_NUM 4
 #define SDVR_OFFSET_ACCEL 24
 #define SDVR_OFFSET_GYRO 30
+
+//! Right stick click (R3): byte 11, bit 2 of the report (BTN_THUMBR in hid-steam, STEAMDECK_LBUTTON_R3 in SDL).
+#define SDVR_R3_BYTE 11
+#define SDVR_R3_MASK 0x04
 
 //! Accelerometer: +-2 g over a signed 16 bit range.
 #define SDVR_ACCEL_SCALE (2.0f * 9.80665f / 32768.0f)
@@ -153,6 +158,10 @@ struct sdvr_hmd
 
 	struct sdvr_axis_map axes;
 	struct sdvr_distortion dist;
+
+	//! Only touched by the IMU thread.
+	struct sdvr_gyro_cal gyro_cal;
+	bool r3_was_down;
 
 	struct
 	{
@@ -520,9 +529,31 @@ handle_report(struct sdvr_hmd *d, const uint8_t *data, int64_t now_ns)
 	d->last_accel = accel;
 	d->last_gyro = gyro;
 
+	// Pressing R3 (clicking the right stick) recenters.
+	const bool r3_down = (data[SDVR_R3_BYTE] & SDVR_R3_MASK) != 0;
+	if (r3_down && !d->r3_was_down) {
+		d->fusion.recenter_requested = true;
+	}
+	d->r3_was_down = r3_down;
+
+	// Learn the gyro bias whenever the headset is still, m_imu_3dof subtracts it.
+	if (sdvr_gyro_cal_update(&d->gyro_cal, now_ns, &gyro, &accel)) {
+		d->fusion.i3dof.gyro_bias.value = d->gyro_cal.bias;
+
+		const float to_deg = 180.0f / (float)M_PI;
+		if (d->gyro_cal.updates == 1) {
+			SDVR_INFO(d, "Gyro calibrated, bias (%.3f, %.3f, %.3f) deg/s", d->gyro_cal.bias.x * to_deg,
+			          d->gyro_cal.bias.y * to_deg, d->gyro_cal.bias.z * to_deg);
+		} else {
+			SDVR_DEBUG(d, "Gyro bias refined to (%.3f, %.3f, %.3f) deg/s", d->gyro_cal.bias.x * to_deg,
+			           d->gyro_cal.bias.y * to_deg, d->gyro_cal.bias.z * to_deg);
+		}
+	}
+
 	m_imu_3dof_update(&d->fusion.i3dof, (uint64_t)now_ns, &accel, &gyro);
 
 	if (d->fusion.recenter_requested) {
+		SDVR_INFO(d, "Recentering yaw");
 		recenter_locked(d);
 		d->fusion.recenter_requested = false;
 	}
@@ -531,8 +562,9 @@ handle_report(struct sdvr_hmd *d, const uint8_t *data, int64_t now_ns)
 	math_quat_rotate(&d->fusion.recenter, &d->fusion.i3dof.rot, &rot);
 
 	// Gyro is in the head frame, the relation wants world space.
+	const struct xrt_vec3 gyro_unbiased = m_vec3_sub(gyro, d->gyro_cal.bias);
 	struct xrt_vec3 angular_velocity_ws;
-	math_quat_rotate_vec3(&rot, &gyro, &angular_velocity_ws);
+	math_quat_rotate_vec3(&rot, &gyro_unbiased, &angular_velocity_ws);
 
 	d->fusion.relation.pose.orientation = rot;
 	d->fusion.relation.angular_velocity = angular_velocity_ws;
@@ -746,7 +778,9 @@ setup_vars(struct sdvr_hmd *d)
 
 	d->recenter_btn.cb = recenter_cb;
 	d->recenter_btn.ptr = d;
-	u_var_add_button(d, &d->recenter_btn, "Recenter yaw");
+	u_var_add_button(d, &d->recenter_btn, "Recenter yaw (or click R3)");
+	u_var_add_ro_vec3_f32(d, &d->gyro_cal.bias, "gyro bias (rad/s)");
+	u_var_add_ro_u32(d, &d->gyro_cal.updates, "gyro bias updates");
 
 	u_var_add_pose(d, &d->fusion.relation.pose, "pose");
 	u_var_add_ro_vec3_f32(d, &d->last_accel, "accel (m/s^2)");
@@ -800,6 +834,7 @@ sdvr_create(struct xrt_prober *xp, struct xrt_prober_device *xpdev)
 	d->fusion.i3dof_initialized = true;
 	d->fusion.relation = (struct xrt_space_relation)XRT_SPACE_RELATION_ZERO;
 	d->fusion.recenter = (struct xrt_quat)XRT_QUAT_IDENTITY;
+	sdvr_gyro_cal_init(&d->gyro_cal);
 
 	setup_display(d, model);
 
@@ -822,7 +857,9 @@ sdvr_create(struct xrt_prober *xp, struct xrt_prober_device *xpdev)
 		goto error;
 	}
 
-	SDVR_INFO(d, "Created %s", d->base.str);
+	SDVR_INFO(d,
+	          "Created %s. Keep the headset still for a second or two to calibrate the gyro; click R3 to recenter.",
+	          d->base.str);
 	return &d->base;
 
 error:
