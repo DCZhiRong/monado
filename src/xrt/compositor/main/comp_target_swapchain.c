@@ -788,6 +788,16 @@ comp_target_swapchain_create_images(struct comp_target *ct,
 	    &info,                              //
 	    create_info->image_usage,           //
 	    cts->present_mode);                 //
+	if (!bret && cts->present_mode != VK_PRESENT_MODE_FIFO_KHR) {
+		/*
+		 * FIFO is the one mode every surface must support. Some window
+		 * systems don't offer the requested one (gamescope has no
+		 * IMMEDIATE, which the XCB window asks for), use FIFO there.
+		 */
+		COMP_WARN(ct->c, "Falling back to %s.", vk_str_present_mode(VK_PRESENT_MODE_FIFO_KHR));
+		cts->present_mode = VK_PRESENT_MODE_FIFO_KHR;
+		bret = check_surface_present_mode(cts, &info, create_info->image_usage, cts->present_mode);
+	}
 	if (!bret) {
 		goto error_print_and_free;
 	}
