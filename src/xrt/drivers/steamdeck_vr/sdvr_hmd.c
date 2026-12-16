@@ -90,8 +90,17 @@
 #define SDVR_IMU_MODE_SEND_RAW_ACCEL 0x08
 #define SDVR_IMU_MODE_SEND_RAW_GYRO 0x10
 
-//! About 1 s of reports; a working gyro is never exactly zero on all axes for this long.
-#define SDVR_ZERO_GYRO_SAMPLES 250
+/*!
+ * About 0.2 s of reports. Sensor noise moves a working gyro by a few counts
+ * all the time, so this many all-zero reports in a row means it is off.
+ */
+#define SDVR_ZERO_GYRO_SAMPLES 50
+
+//! Wait at least this long between commands to switch the gyro on.
+#define SDVR_IMU_ENABLE_INTERVAL_NS (1000 * 1000 * 1000LL)
+
+//! After this many switch-ons in one session, explain that something keeps switching it off.
+#define SDVR_IMU_ENABLE_NAG_COUNT 5
 
 //! How often to log IMU statistics at debug level.
 #define SDVR_STATS_PERIOD_NS (2 * 1000 * 1000 * 1000LL)
@@ -202,9 +211,11 @@ struct sdvr_hmd
 
 	//! Consecutive reports whose raw gyro was exactly zero.
 	uint32_t zero_gyro_samples;
-	bool imu_enable_sent;
-	bool gyro_seen;
-	bool gyro_dead_reported;
+	//! Times the gyro was found off and the switch-on command sent.
+	uint32_t imu_enable_count;
+	int64_t last_imu_enable_ns;
+	//! The gyro is currently switched off (as far as we know).
+	bool gyro_off;
 
 	int64_t stats_start_ns;
 	float stats_max_rate;
@@ -545,31 +556,45 @@ enable_imu(struct sdvr_hmd *d)
 	return true;
 }
 
-//! Spot a gyro that only sends zeros, and try to switch it on.
+/*!
+ * Spot a gyro that only sends zeros and switch it back on. Steam can switch
+ * it off at any time, for example when it applies a game's controller layout,
+ * so keep watching for the whole session.
+ */
 static void
-check_gyro_alive(struct sdvr_hmd *d, const float raw_gyro[3])
+check_gyro_alive(struct sdvr_hmd *d, const float raw_gyro[3], int64_t now_ns)
 {
 	if (raw_gyro[0] != 0.0f || raw_gyro[1] != 0.0f || raw_gyro[2] != 0.0f) {
-		if (!d->gyro_seen && d->imu_enable_sent) {
-			SDVR_INFO(d, "Gyro data is arriving now");
+		if (d->gyro_off) {
+			SDVR_INFO(d, "Gyro data is arriving again");
+			d->gyro_off = false;
 		}
-		d->gyro_seen = true;
 		d->zero_gyro_samples = 0;
 		return;
 	}
 
 	d->zero_gyro_samples++;
+	if (d->zero_gyro_samples < SDVR_ZERO_GYRO_SAMPLES) {
+		return;
+	}
+	if (d->imu_enable_count > 0 && now_ns - d->last_imu_enable_ns < SDVR_IMU_ENABLE_INTERVAL_NS) {
+		return;
+	}
 
-	if (d->zero_gyro_samples == SDVR_ZERO_GYRO_SAMPLES && !d->imu_enable_sent) {
-		SDVR_WARN(d, "The controller sends no gyro data, asking it to switch the gyro on");
-		d->imu_enable_sent = true;
-		d->gyro_seen = false;
-		enable_imu(d);
-	} else if (d->zero_gyro_samples == 2 * SDVR_ZERO_GYRO_SAMPLES && !d->gyro_dead_reported) {
-		d->gyro_dead_reported = true;
-		SDVR_ERROR(d,
-		           "The gyro still sends only zeros, head tracking cannot turn. Is a Steam Input layout "
-		           "with gyro set to off active? Try closing Steam and starting again.");
+	if (!d->gyro_off) {
+		SDVR_WARN(d, "The controller stopped sending gyro data, switching the gyro back on");
+	} else {
+		SDVR_WARN(d, "The gyro is still off, trying again");
+	}
+	d->gyro_off = true;
+	d->imu_enable_count++;
+	d->last_imu_enable_ns = now_ns;
+	enable_imu(d);
+
+	if (d->imu_enable_count == SDVR_IMU_ENABLE_NAG_COUNT) {
+		SDVR_WARN(d,
+		          "Something keeps switching the gyro off, most likely Steam applying a controller layout "
+		          "without gyro. Give the layout a gyro setting (any gyro behavior) so Steam keeps it on.");
 	}
 }
 
@@ -616,7 +641,7 @@ handle_report(struct sdvr_hmd *d, const uint8_t *data, int64_t now_ns)
 	const struct xrt_vec3 accel = apply_axis_map(&d->axes, raw_accel);
 	const struct xrt_vec3 gyro = apply_axis_map(&d->axes, raw_gyro);
 
-	check_gyro_alive(d, raw_gyro);
+	check_gyro_alive(d, raw_gyro, now_ns);
 	log_imu_stats(d, &accel, &gyro, now_ns);
 
 	const uint32_t packet_num = read_u32(data + SDVR_OFFSET_PACKET_NUM);
