@@ -215,7 +215,10 @@ Monado's window shows up as a gamescope overlay, the same way MangoHud's
 performance overlay does: it is drawn over the game, and the game keeps the
 mouse, trackpad and keyboard input. Monado's window only appears once the
 app starts VR, so you can use the Modrinth launcher normally before that.
-This is untested on a Deck. If you see the flat game instead of the VR view,
+Gamescope only takes overlays from Steam's own X display (`:0`), not from
+the games' display (`:1`), so the launcher opens Monado's window on `:0`; the
+log's first lines show which displays were used. Set `SDVR_OVERLAY_DISPLAY`
+in the Launch Options to pick another display. This is untested on a Deck. If you see the flat game instead of the VR view,
 add `SDVR_PASSTHROUGH_INPUT=0 SDVR_HIDE_APP_WINDOW=1` at the start of the
 Launch Options; the app then gets no mouse or keyboard input, only the
 controller.

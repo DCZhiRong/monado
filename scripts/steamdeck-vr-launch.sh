@@ -17,6 +17,8 @@
 #   SDVR_PASSTHROUGH_INPUT  1 (default) = show Monado's window as a gamescope
 #                         overlay on top of the app, while input still goes
 #                         to the app; 0 = a normal window
+#   SDVR_OVERLAY_DISPLAY  X display for Monado's overlay window (default: :0,
+#                         Steam's, when running in gamescope)
 #   SDVR_HIDE_APP_WINDOW  1 = hide the app's own window from gamescope, so only
 #                         Monado's (the headset view) can be shown
 #   STEAMDECK_VR_*        driver options, passed through
@@ -68,6 +70,20 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
+# Game Mode's gamescope runs two X servers: :0 for Steam and :1 for games
+# (STEAM_GAME_DISPLAY_0). It only takes external overlays from the first one,
+# where MangoHud's overlay lives too, so Monado's window has to go there.
+service_display=${DISPLAY:-}
+if [ "${SDVR_PASSTHROUGH_INPUT:-1}" = 1 ]; then
+	if [ -n "${SDVR_OVERLAY_DISPLAY:-}" ]; then
+		service_display=$SDVR_OVERLAY_DISPLAY
+	elif [ -n "${GAMESCOPE_WAYLAND_DISPLAY:-}" ] && [ -S /tmp/.X11-unix/X0 ]; then
+		service_display=:0
+	fi
+fi
+echo "App DISPLAY=${DISPLAY:-<unset>}, Monado DISPLAY=${service_display:-<unset>}," \
+	"STEAM_GAME_DISPLAY_0=${STEAM_GAME_DISPLAY_0:-<unset>}, GAMESCOPE_WAYLAND_DISPLAY=${GAMESCOPE_WAYLAND_DISPLAY:-<unset>}"
+
 # Steam starts games with its overlay preloaded and sometimes its runtime's
 # libraries first on the search path; keep both out of the service. There is
 # no terminal, so the service must not watch stdin. Force X11:
@@ -75,6 +91,7 @@ trap 'exit 130' INT TERM
 # Pass-through input makes Monado's window a gamescope external overlay: drawn
 # over the game, never given input, so the game keeps the mouse and keyboard.
 env -u LD_PRELOAD -u LD_LIBRARY_PATH \
+	DISPLAY="$service_display" \
 	XRT_NO_STDIN=1 \
 	XRT_COMPOSITOR_FORCE_XCB=1 \
 	XRT_COMPOSITOR_XCB_FULLSCREEN=1 \
