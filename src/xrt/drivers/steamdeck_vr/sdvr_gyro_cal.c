@@ -24,9 +24,13 @@
 //! Any sample spinning faster than this (after removing the bias) ends the window, ~5.7 deg/s.
 #define MAX_RATE_RAD_S 0.1f
 
-//! The accelerometer must read gravity within this much, m/s^2.
+/*!
+ * The accelerometer must read gravity within this much, m/s^2. Generous,
+ * because the Deck's accelerometer can read several percent off (one read
+ * 10.45 lying still); the gyro checks below are what detect movement.
+ */
 #define GRAVITY 9.80665f
-#define MAX_ACCEL_ERROR 0.5f
+#define MAX_ACCEL_ERROR 1.5f
 
 //! Per-axis standard deviation of the gyro over the window, ~0.23 deg/s; sensor noise is well below this.
 #define MAX_STDDEV_RAD_S 0.004f

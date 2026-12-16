@@ -84,6 +84,18 @@
 
 #define SDVR_READ_TIMEOUT_MS 100
 
+// Feature report that changes controller settings (ID_SET_SETTINGS_VALUES in SDL and hid-steam).
+#define SDVR_ID_SET_SETTINGS_VALUES 0x87
+#define SDVR_SETTING_IMU_MODE 0x30
+#define SDVR_IMU_MODE_SEND_RAW_ACCEL 0x08
+#define SDVR_IMU_MODE_SEND_RAW_GYRO 0x10
+
+//! About 1 s of reports; a working gyro is never exactly zero on all axes for this long.
+#define SDVR_ZERO_GYRO_SAMPLES 250
+
+//! How often to log IMU statistics at debug level.
+#define SDVR_STATS_PERIOD_NS (2 * 1000 * 1000 * 1000LL)
+
 // The panel is 1280x800 on both models, the desktop/gamescope presents it landscape.
 #define SDVR_PANEL_W_PIXELS 1280
 #define SDVR_PANEL_H_PIXELS 800
@@ -187,6 +199,15 @@ struct sdvr_hmd
 	uint32_t dropped_packets;
 	uint64_t sample_count;
 	bool checked_upright;
+
+	//! Consecutive reports whose raw gyro was exactly zero.
+	uint32_t zero_gyro_samples;
+	bool imu_enable_sent;
+	bool gyro_seen;
+	bool gyro_dead_reported;
+
+	int64_t stats_start_ns;
+	float stats_max_rate;
 
 	struct u_var_button recenter_btn;
 };
@@ -500,6 +521,84 @@ check_upright(struct sdvr_hmd *d, const struct xrt_vec3 *accel)
 	}
 }
 
+/*!
+ * Ask the controller to send raw accelerometer and gyro data. The Deck
+ * normally does this by default, but a Steam setting can switch the gyro off.
+ */
+static bool
+enable_imu(struct sdvr_hmd *d)
+{
+	// Report id 0, then the command, the payload length and one (setting, u16 value) triple.
+	uint8_t buf[SDVR_REPORT_SIZE + 1] = {0};
+	const uint16_t mode = SDVR_IMU_MODE_SEND_RAW_ACCEL | SDVR_IMU_MODE_SEND_RAW_GYRO;
+	buf[1] = SDVR_ID_SET_SETTINGS_VALUES;
+	buf[2] = 3;
+	buf[3] = SDVR_SETTING_IMU_MODE;
+	buf[4] = (uint8_t)(mode & 0xff);
+	buf[5] = (uint8_t)(mode >> 8);
+
+	int ret = h_hid_set_feature(d->hid, buf, sizeof(buf));
+	if (ret < 0) {
+		SDVR_ERROR(d, "Could not send the IMU enable command to the controller (%d)", ret);
+		return false;
+	}
+	return true;
+}
+
+//! Spot a gyro that only sends zeros, and try to switch it on.
+static void
+check_gyro_alive(struct sdvr_hmd *d, const float raw_gyro[3])
+{
+	if (raw_gyro[0] != 0.0f || raw_gyro[1] != 0.0f || raw_gyro[2] != 0.0f) {
+		if (!d->gyro_seen && d->imu_enable_sent) {
+			SDVR_INFO(d, "Gyro data is arriving now");
+		}
+		d->gyro_seen = true;
+		d->zero_gyro_samples = 0;
+		return;
+	}
+
+	d->zero_gyro_samples++;
+
+	if (d->zero_gyro_samples == SDVR_ZERO_GYRO_SAMPLES && !d->imu_enable_sent) {
+		SDVR_WARN(d, "The controller sends no gyro data, asking it to switch the gyro on");
+		d->imu_enable_sent = true;
+		d->gyro_seen = false;
+		enable_imu(d);
+	} else if (d->zero_gyro_samples == 2 * SDVR_ZERO_GYRO_SAMPLES && !d->gyro_dead_reported) {
+		d->gyro_dead_reported = true;
+		SDVR_ERROR(d,
+		           "The gyro still sends only zeros, head tracking cannot turn. Is a Steam Input layout "
+		           "with gyro set to off active? Try closing Steam and starting again.");
+	}
+}
+
+//! Log what the IMU reports every few seconds, at debug level.
+static void
+log_imu_stats(struct sdvr_hmd *d, const struct xrt_vec3 *accel, const struct xrt_vec3 *gyro, int64_t now_ns)
+{
+	const float rate = m_vec3_len(*gyro);
+	if (rate > d->stats_max_rate) {
+		d->stats_max_rate = rate;
+	}
+
+	if (d->stats_start_ns == 0) {
+		d->stats_start_ns = now_ns;
+		return;
+	}
+	if (now_ns - d->stats_start_ns < SDVR_STATS_PERIOD_NS) {
+		return;
+	}
+
+	const float to_deg = 180.0f / (float)M_PI;
+	SDVR_DEBUG(d, "IMU: accel (%.2f, %.2f, %.2f) |%.2f| m/s^2, gyro (%.2f, %.2f, %.2f) deg/s, fastest %.1f deg/s, "
+	           "%u dropped",
+	           accel->x, accel->y, accel->z, m_vec3_len(*accel), gyro->x * to_deg, gyro->y * to_deg,
+	           gyro->z * to_deg, d->stats_max_rate * to_deg, d->dropped_packets);
+	d->stats_start_ns = now_ns;
+	d->stats_max_rate = 0.0f;
+}
+
 static void
 handle_report(struct sdvr_hmd *d, const uint8_t *data, int64_t now_ns)
 {
@@ -516,6 +615,9 @@ handle_report(struct sdvr_hmd *d, const uint8_t *data, int64_t now_ns)
 
 	const struct xrt_vec3 accel = apply_axis_map(&d->axes, raw_accel);
 	const struct xrt_vec3 gyro = apply_axis_map(&d->axes, raw_gyro);
+
+	check_gyro_alive(d, raw_gyro);
+	log_imu_stats(d, &accel, &gyro, now_ns);
 
 	const uint32_t packet_num = read_u32(data + SDVR_OFFSET_PACKET_NUM);
 	if (d->sample_count > 0 && packet_num != d->last_packet_num + 1) {
