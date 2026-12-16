@@ -47,12 +47,15 @@ It should print `OK`. If it names a missing package, reinstall that one with
 ```
 cd ~/monado
 rm -rf build
-cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo 2>&1 | grep -E "XCB|XLIB|XRANDR|WAYLAND|LIBBSD|STEAMDECK"
+cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo 2>&1 | grep -E "OPENGL|XCB|XLIB|XRANDR|WAYLAND|LIBBSD|STEAMDECK"
 ninja -C build
 ```
 
-Every line the `grep` shows should say `ON`. If `XCB` is `OFF`, the service
-fails later with `Could not find target factory with identifier 'x11'`.
+Every line the `grep` shows should say `ON`, except `OPENGLES`, which isn't
+needed. If `XCB` is `OFF`, the service fails later with
+`Could not find target factory with identifier 'x11'`. If `OPENGL_GLX` is
+`OFF`, OpenGL apps such as Minecraft fail; OpenComposite logs
+`Expression is false unexpectedly: pfnXrGetOpenGLGraphicsRequirementsKHR`.
 
 ## 3. Make Monado the OpenXR runtime and test it
 
@@ -151,6 +154,17 @@ OpenComposite and Monado, and may lack libraries they need.
    (check Vivecraft's Modrinth page) and choose **Fabric** as the loader.
 4. Open the instance, browse content, search for **Vivecraft** and install
    it. Modrinth adds anything it depends on.
+5. Modrinth starts Minecraft with its own `HOME` and `XDG_CONFIG_HOME`, so
+   it doesn't see the files from steps 3 and 4. Link them into Modrinth's
+   config folder. Check the folder first: with Minecraft running, look at
+   `tr '\0' '\n' < /proc/$(pgrep -f MinecraftLaunch | head -1)/environ | grep XDG_CONFIG_HOME`.
+   Below is the value seen with data copied from the Flatpak version:
+   ```
+   d=/home/deck/.var/app/com.modrinth.ModrinthApp/data/ModrinthApp/instance-data/config
+   mkdir -p "$d/openvr" "$d/openxr/1"
+   ln -sf ~/.config/openvr/openvrpaths.vrpath "$d/openvr/openvrpaths.vrpath"
+   ln -sf ~/.config/openxr/1/active_runtime.json "$d/openxr/1/active_runtime.json"
+   ```
 
 ## 7. Map the Deck's controls
 
@@ -203,6 +217,8 @@ Minecraft, not both.
 |---|---|
 | `Could not find target factory with identifier 'x11'` | Monado was built without XCB. Redo step 1 and rebuild from a clean `build` folder. |
 | `Address already in use` | Delete `/run/user/1000/monado_comp_ipc`. |
+| `Expression is false unexpectedly: pfnXrGetOpenGLGraphicsRequirementsKHR` | Monado was built without OpenGL. Reinstall `mesa` and `libglvnd` (step 1) and rebuild from a clean `build` folder. |
+| Vivecraft error 110, "SteamVR couldn't be found" | Modrinth gives Minecraft its own config folder. Link `openvrpaths.vrpath` and `active_runtime.json` into it (see below). |
 | Vivecraft says VR failed to start | Is `monado-service` running? Is `active_runtime.json` linked? Look in `opencomposite.log` in the instance folder (open it from Modrinth). |
 | You see the flat Minecraft window instead of the VR view | Check the KWin rule matches the title `Monado` exactly. |
 | Controls don't reach Minecraft | Alt+Tab to Minecraft once. Check that Modrinth was started from Steam. |
