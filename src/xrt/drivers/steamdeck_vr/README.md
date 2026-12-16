@@ -132,14 +132,18 @@ sudo steamos-readonly enable
 
 ## 5. Keep Monado's window from taking your input
 
-Monado's fullscreen window has to stay on top without receiving your
-controls, so they go to Minecraft underneath. This is untested.
+Monado's fullscreen window covers Minecraft, so by default your mouse clicks
+land on Monado and Minecraft loses focus. Setting
+`XRT_COMPOSITOR_XCB_PASSTHROUGH_INPUT=1` when you start `monado-service`
+(step 8) makes Monado's window ignore the mouse and never take keyboard
+focus, so both go to Minecraft underneath.
+
+To keep Monado's window on top of Minecraft, add a KWin rule:
 
 1. Open **System Settings → Window Management → Window Rules → Add New**.
 2. Set **Window title** to **Exact Match** with the value `Monado`.
 3. Add the property **Keep above other windows** set to **Force: Yes**.
-4. Add the property **Accept focus** set to **Force: No**.
-5. Click **Apply**.
+4. Click **Apply**.
 
 ## 6. Install the Modrinth App and Vivecraft
 
@@ -181,10 +185,12 @@ OpenComposite and Monado, and may lack libraries they need.
 1. Start the runtime, and keep the Deck still for a second while the gyro
    calibrates:
    ```
-   XRT_COMPOSITOR_FORCE_XCB=1 XRT_COMPOSITOR_XCB_FULLSCREEN=1 ~/monado/build/src/xrt/targets/service/monado-service
+   XRT_COMPOSITOR_FORCE_XCB=1 XRT_COMPOSITOR_XCB_FULLSCREEN=1 XRT_COMPOSITOR_XCB_PASSTHROUGH_INPUT=1 \
+     ~/monado/build/src/xrt/targets/service/monado-service
    ```
 2. Start Modrinth from Steam, then launch the Vivecraft instance. Leave
-   Minecraft windowed; don't press F11.
+   Minecraft windowed; don't press F11. A fullscreen Minecraft minimizes
+   itself whenever it loses focus.
 3. In the main menu, open **VR Settings** and set the play mode to
    **Seated**. That's keyboard and mouse play, with the headset doing the
    looking.
@@ -217,10 +223,12 @@ Minecraft, not both.
 |---|---|
 | `Could not find target factory with identifier 'x11'` | Monado was built without XCB. Redo step 1 and rebuild from a clean `build` folder. |
 | `Address already in use` | Delete `/run/user/1000/monado_comp_ipc`. |
+| `Could not connect to the X server`, or `Failed to init compositor` when an app starts | `monado-service` was started without access to the desktop, for example over SSH. Start it from Konsole on the Deck, or first run `export DISPLAY=:0` and set `XAUTHORITY` (see `ls /run/user/1000/xauth_*`). |
 | `Expression is false unexpectedly: pfnXrGetOpenGLGraphicsRequirementsKHR` | Monado was built without OpenGL. Reinstall `mesa` and `libglvnd` (step 1) and rebuild from a clean `build` folder. |
 | Vivecraft error 110, "SteamVR couldn't be found" | Modrinth gives Minecraft its own config folder. Link `openvrpaths.vrpath` and `active_runtime.json` into it (see below). |
 | Vivecraft says VR failed to start | Is `monado-service` running? Is `active_runtime.json` linked? Look in `opencomposite.log` in the instance folder (open it from Modrinth). |
 | You see the flat Minecraft window instead of the VR view | Check the KWin rule matches the title `Monado` exactly. |
+| Clicking makes Minecraft disappear or lose the mouse | Monado's window took the click. Start `monado-service` with `XRT_COMPOSITOR_XCB_PASSTHROUGH_INPUT=1`; the log then says `Window passes mouse and keyboard input through`. Keep Minecraft windowed, not fullscreen. |
 | Controls don't reach Minecraft | Alt+Tab to Minecraft once. Check that Modrinth was started from Steam. |
 | Picture drifts sideways over time | Click R3. Let the Deck rest still for a second now and then, which updates the gyro calibration. |
 | Lines bend or the image is blurry | Adjust the lens settings below. |

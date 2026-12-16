@@ -193,7 +193,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	if(PKGCONFIG_FOUND)
 		pkg_check_modules(XRANDR xrandr)
 
-		pkg_check_modules(XCB xcb xcb-randr x11-xcb)
+		pkg_check_modules(XCB xcb xcb-randr xcb-shape x11-xcb)
 
 		pkg_search_module(WAYLAND wayland-client)
 		pkg_search_module(WAYLAND_SCANNER wayland-scanner)

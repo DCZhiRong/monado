@@ -10,10 +10,20 @@
 
 #include <xcb/xcb.h>
 #include <xcb/randr.h>
+#include <xcb/shape.h>
 
+#include "util/u_debug.h"
 #include "util/u_misc.h"
 #include "xrt/xrt_compiler.h"
 #include "main/comp_window.h"
+
+
+/*
+ * Make the window ignore the mouse and never take keyboard focus, so input
+ * goes to the window underneath it. Used when the app that is being shown in
+ * VR (such as Minecraft with Vivecraft) needs mouse and keyboard input.
+ */
+DEBUG_GET_ONCE_BOOL_OPTION(xcb_passthrough_input, "XRT_COMPOSITOR_XCB_PASSTHROUGH_INPUT", false)
 
 
 /*
@@ -86,6 +96,29 @@ comp_window_xcb_current_display(struct comp_window_xcb *w);
 static bool
 comp_window_xcb_init_swapchain(struct comp_target *ct, uint32_t width, uint32_t height);
 
+static void
+comp_window_xcb_passthrough_input(struct comp_window_xcb *w)
+{
+	// WM_HINTS with the InputHint flag set and input false: the window
+	// manager should never give this window keyboard focus.
+	uint32_t hints[9] = {0};
+	hints[0] = 1; // flags: InputHint
+	hints[1] = 0; // input: false
+	xcb_change_property(w->connection, XCB_PROP_MODE_REPLACE, w->window, XCB_ATOM_WM_HINTS, XCB_ATOM_WM_HINTS, 32,
+	                    ARRAY_SIZE(hints), hints);
+
+	// An empty input shape: mouse events pass through to the window below.
+	const xcb_query_extension_reply_t *shape = xcb_get_extension_data(w->connection, &xcb_shape_id);
+	if (shape == NULL || !shape->present) {
+		COMP_WARN(w->base.base.c, "X server has no SHAPE extension, mouse input will not pass through.");
+	} else {
+		xcb_shape_rectangles(w->connection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_INPUT, XCB_CLIP_ORDERING_UNSORTED,
+		                     w->window, 0, 0, 0, NULL);
+	}
+
+	COMP_INFO(w->base.base.c, "Window passes mouse and keyboard input through to the windows below it.");
+}
+
 static int
 comp_window_xcb_connect(struct comp_window_xcb *w);
 
@@ -100,6 +133,9 @@ comp_window_xcb_connect_delete_event(struct comp_window_xcb *w);
 
 static void
 comp_window_xcb_set_full_screen(struct comp_window_xcb *w);
+
+static void
+comp_window_xcb_passthrough_input(struct comp_window_xcb *w);
 
 static xcb_atom_t
 comp_window_xcb_get_atom(struct comp_window_xcb *w, const char *name);
@@ -198,6 +234,8 @@ comp_window_xcb_init(struct comp_target *ct)
 	struct comp_window_xcb *w_xcb = (struct comp_window_xcb *)ct;
 
 	if (!comp_window_xcb_connect(w_xcb)) {
+		const char *display = getenv("DISPLAY");
+		COMP_ERROR(ct->c, "Could not connect to the X server (DISPLAY=%s)", display != NULL ? display : "<unset>");
 		return false;
 	}
 
@@ -259,6 +297,10 @@ comp_window_xcb_init(struct comp_target *ct)
 
 	if (ct->c->settings.fullscreen) {
 		comp_window_xcb_set_full_screen(w_xcb);
+	}
+
+	if (debug_get_bool_option_xcb_passthrough_input()) {
+		comp_window_xcb_passthrough_input(w_xcb);
 	}
 
 	xcb_map_window(w_xcb->connection, w_xcb->window);
