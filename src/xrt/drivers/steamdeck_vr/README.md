@@ -209,13 +209,16 @@ Monado when the app exits. Add it to Steam as a non-Steam game (it runs
 PRESSURE_VESSEL_FILESYSTEMS_RW=$XDG_RUNTIME_DIR/monado_comp_ipc /home/deck/monado/scripts/steamdeck-vr-launch.sh %command%
 ```
 
-Output goes to `~/steamdeck-vr.log`. If Game Mode shows the app's flat
-window instead of the VR view, add `SDVR_HIDE_APP_WINDOW=1` at the start of
-the Launch Options. Exit with **Steam button → Exit Game**.
+Output goes to `~/steamdeck-vr.log`. Exit with **Steam button → Exit Game**.
 
-Vivecraft isn't a good fit for Game Mode. Game Mode shows one window and
-sends input to that same window, so you'd either see the VR view or control
-Minecraft, not both.
+Monado's window shows up as a gamescope overlay, the same way MangoHud's
+performance overlay does: it is drawn over the game, and the game keeps the
+mouse, trackpad and keyboard input. Monado's window only appears once the
+app starts VR, so you can use the Modrinth launcher normally before that.
+This is untested on a Deck. If you see the flat game instead of the VR view,
+add `SDVR_PASSTHROUGH_INPUT=0 SDVR_HIDE_APP_WINDOW=1` at the start of the
+Launch Options; the app then gets no mouse or keyboard input, only the
+controller.
 
 ## Troubleshooting
 

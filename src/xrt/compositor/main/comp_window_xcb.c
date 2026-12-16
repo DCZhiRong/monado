@@ -96,29 +96,6 @@ comp_window_xcb_current_display(struct comp_window_xcb *w);
 static bool
 comp_window_xcb_init_swapchain(struct comp_target *ct, uint32_t width, uint32_t height);
 
-static void
-comp_window_xcb_passthrough_input(struct comp_window_xcb *w)
-{
-	// WM_HINTS with the InputHint flag set and input false: the window
-	// manager should never give this window keyboard focus.
-	uint32_t hints[9] = {0};
-	hints[0] = 1; // flags: InputHint
-	hints[1] = 0; // input: false
-	xcb_change_property(w->connection, XCB_PROP_MODE_REPLACE, w->window, XCB_ATOM_WM_HINTS, XCB_ATOM_WM_HINTS, 32,
-	                    ARRAY_SIZE(hints), hints);
-
-	// An empty input shape: mouse events pass through to the window below.
-	const xcb_query_extension_reply_t *shape = xcb_get_extension_data(w->connection, &xcb_shape_id);
-	if (shape == NULL || !shape->present) {
-		COMP_WARN(w->base.base.c, "X server has no SHAPE extension, mouse input will not pass through.");
-	} else {
-		xcb_shape_rectangles(w->connection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_INPUT, XCB_CLIP_ORDERING_UNSORTED,
-		                     w->window, 0, 0, 0, NULL);
-	}
-
-	COMP_INFO(w->base.base.c, "Window passes mouse and keyboard input through to the windows below it.");
-}
-
 static int
 comp_window_xcb_connect(struct comp_window_xcb *w);
 
@@ -332,6 +309,36 @@ comp_window_xcb_init_swapchain(struct comp_target *ct, uint32_t width, uint32_t 
 	}
 
 	return true;
+}
+
+static void
+comp_window_xcb_passthrough_input(struct comp_window_xcb *w)
+{
+	// WM_HINTS with the InputHint flag set and input false: the window
+	// manager should never give this window keyboard focus.
+	uint32_t hints[9] = {0};
+	hints[0] = 1; // flags: InputHint
+	hints[1] = 0; // input: false
+	xcb_change_property(w->connection, XCB_PROP_MODE_REPLACE, w->window, XCB_ATOM_WM_HINTS, XCB_ATOM_WM_HINTS, 32,
+	                    ARRAY_SIZE(hints), hints);
+
+	// Gamescope (the Steam Deck's Game Mode) ignores both of the above and
+	// gives input to the game it shows. Marked as an external overlay, like
+	// MangoHud's, the window is drawn on top of the game and never gets input.
+	xcb_atom_t overlay = comp_window_xcb_get_atom(w, "GAMESCOPE_EXTERNAL_OVERLAY");
+	uint32_t one = 1;
+	xcb_change_property(w->connection, XCB_PROP_MODE_REPLACE, w->window, overlay, XCB_ATOM_CARDINAL, 32, 1, &one);
+
+	// An empty input shape: mouse events pass through to the window below.
+	const xcb_query_extension_reply_t *shape = xcb_get_extension_data(w->connection, &xcb_shape_id);
+	if (shape == NULL || !shape->present) {
+		COMP_WARN(w->base.base.c, "X server has no SHAPE extension, mouse input will not pass through.");
+	} else {
+		xcb_shape_rectangles(w->connection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_INPUT, XCB_CLIP_ORDERING_UNSORTED,
+		                     w->window, 0, 0, 0, NULL);
+	}
+
+	COMP_INFO(w->base.base.c, "Window passes mouse and keyboard input through to the windows below it.");
 }
 
 static int

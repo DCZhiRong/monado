@@ -14,6 +14,9 @@
 # Environment:
 #   MONADO_BUILD_DIR      build folder (default: <repo>/build)
 #   SDVR_LOG_FILE         log file (default: ~/steamdeck-vr.log)
+#   SDVR_PASSTHROUGH_INPUT  1 (default) = show Monado's window as a gamescope
+#                         overlay on top of the app, while input still goes
+#                         to the app; 0 = a normal window
 #   SDVR_HIDE_APP_WINDOW  1 = hide the app's own window from gamescope, so only
 #                         Monado's (the headset view) can be shown
 #   STEAMDECK_VR_*        driver options, passed through
@@ -69,10 +72,13 @@ trap 'exit 130' INT TERM
 # libraries first on the search path; keep both out of the service. There is
 # no terminal, so the service must not watch stdin. Force X11:
 # gamescope only takes Wayland windows when started with --expose-wayland.
+# Pass-through input makes Monado's window a gamescope external overlay: drawn
+# over the game, never given input, so the game keeps the mouse and keyboard.
 env -u LD_PRELOAD -u LD_LIBRARY_PATH \
 	XRT_NO_STDIN=1 \
 	XRT_COMPOSITOR_FORCE_XCB=1 \
 	XRT_COMPOSITOR_XCB_FULLSCREEN=1 \
+	XRT_COMPOSITOR_XCB_PASSTHROUGH_INPUT="${SDVR_PASSTHROUGH_INPUT:-1}" \
 	STEAMDECK_VR_LOG="${STEAMDECK_VR_LOG:-info}" \
 	"$service" &
 service_pid=$!
